@@ -1,0 +1,12 @@
+/audit_log.json
+/data/*
+!/data/.htaccess
+*.tar.gz
+.env
+.env.*
+/notifications/settings.json
+/notifications/telegram-settings.json
+/notifications/telegram-bot.token
+/notifications/worker.env
+/notifications/*.sqlite*
+/notifications/outbox/

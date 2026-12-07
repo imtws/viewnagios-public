@@ -1,0 +1,8 @@
+{
+    "sender": "nagios@example.invalid",
+    "subject_prefix": "[Nagios]",
+    "window_seconds": 10,
+    "state_dir": "/var/spool/nagios/viewnagios-notifications",
+    "dashboard_url": "",
+    "customer_group_by_host": {}
+}

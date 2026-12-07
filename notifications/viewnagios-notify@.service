@@ -1,0 +1,16 @@
+[Unit]
+Description=ViewNagios notification worker (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nagios
+Group=nagios
+EnvironmentFile=-/etc/nagios/viewnagios-notifications/worker.env
+ExecStart=/etc/nagios/viewnagios-notifications/worker-loop.sh %i
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
