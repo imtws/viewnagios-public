@@ -53,6 +53,7 @@ class Router {
 
         // Logs
         'logs' => ['LogController', 'index'],
+        'alarm_stats' => ['AlarmController', 'stats'],
 
         // Availability (SLA)
         'availability' => ['AvailabilityController', 'report'],

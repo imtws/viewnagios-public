@@ -4,7 +4,6 @@
             <div class="brand-logo">V</div>
             <div class="brand-text">
                 <h1>ViewNagios</h1>
-                <p>Monitoring Dashboard</p>
             </div>
         </div>
 
@@ -50,6 +49,12 @@
                 <div class="nav-item-content">
                     <svg class="svg-icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
                     <span>가용성 보고서</span>
+                </div>
+            </button>
+            <button class="nav-item" data-tab="alarms">
+                <div class="nav-item-content">
+                    <svg class="svg-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19h16M7 15v-4m5 4V5m5 10V8"/></svg>
+                    <span>알람 통계</span>
                 </div>
             </button>
             <button class="nav-item" data-tab="logs">

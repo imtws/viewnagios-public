@@ -86,7 +86,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 2. 전체 호스트 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('hosts'); setHostsStateFilter('ALL');" title="호스트 목록 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('hosts', {viewFilters: {state: 'ALL', page: 1}});" title="호스트 목록 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>전체 호스트</span>
@@ -102,7 +102,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 3. 전체 서비스 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('services'); setServicesStateFilter('ALL');" title="전체 서비스 목록 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('services', {viewFilters: {state: 'ALL', page: 1}});" title="전체 서비스 목록 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>전체 서비스</span>
@@ -118,7 +118,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 4. 총 미처리 장애 (4번째 배치) -->
-                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('unhandled');" title="미처리 장애: 점검 중인 대상의 처리되지 않은 HARD 장애">
+                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems', {viewFilters: {handled: 'unhandled'}});" title="미처리 장애: 점검 중인 대상의 처리되지 않은 HARD 장애">
                     <div>
                         <div class="stat-header">
                             <span>총 미처리 장애</span>
@@ -132,7 +132,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 5. 전체 이슈 현황 (5번째 배치) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('all');" title="전체 이슈 현황 바로가기 (경고, 장애, 알람 제외 포함)">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('problems', {viewFilters: {handled: 'all'}});" title="전체 이슈 현황 바로가기 (경고, 장애, 알람 제외 포함)">
                     <div>
                         <div class="stat-header">
                             <span>전체 이슈 현황</span>
@@ -152,7 +152,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 6. 데몬 시스템 현황 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('config'); switchConfigSubTab('global');" title="전역 프로세스 제어 설정 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('config', {configSection: 'global'});" title="전역 프로세스 제어 설정 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>데몬 시스템 현황</span>
@@ -223,10 +223,6 @@ async function loadNotificationSchedule(panel) {
         const dayCodes = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
         const dayMs = 86400000;
         const dayKey = offset => new Date(month.getTime() + offset * dayMs).toISOString().slice(0, 10);
-        const dayRecords = day => {
-            const start = Date.parse(day + 'T00:00:00+09:00') / 1000;
-            return data.downtimes.filter(row => row.start < start + dayMs / 1000 && row.end > start);
-        };
 
         panel.innerHTML = `
             <div class="notification-calendar">
@@ -285,27 +281,19 @@ async function loadNotificationSchedule(panel) {
                 + '<span aria-hidden="true"></span>'.repeat(first)
                 + Array.from({length: total}, (_, i) => {
                     const key = dayKey(i);
-                    const records = dayRecords(key);
                     const periods = periodByWeekday[(first + i) % 7];
                     const periodLabel = periods.length ? `<span class="notification-calendar-job notification-calendar-period"
                         title="${escapeHtml('Timeperiods 기본 규칙 · ' + periods.map(period => period.name).join(', '))}">
                         ${escapeHtml(periods[0].name)}${periods.length > 1 ? ` +${periods.length - 1}` : ''}
                     </span>` : '';
                     return `<button type="button" data-day="${key}" aria-pressed="${key === selected}"
-                        ${key === today ? 'aria-current="date"' : ''} aria-label="${key}, 다운타임 ${records.length}건${periods.length ? `, Timeperiods 기본 규칙 ${periods.length}개` : ''}">
+                        ${key === today ? 'aria-current="date"' : ''} aria-label="${key}${periods.length ? `, Timeperiods 기본 규칙 ${periods.length}개` : ''}">
                         <span class="notification-calendar-date">${i + 1}</span>
                         ${periodLabel}
-                        ${records.length ? `<span class="notification-calendar-job notification-calendar-downtime">다운타임 ${records.length}건</span>` : ''}
                     </button>`;
                 }).join('');
-            const records = dayRecords(selected);
             panel.querySelector('[data-agenda]').innerHTML = `
                 <strong>${selected}</strong>
-                ${records.length ? `<details class="notification-downtime-list"><summary>다운타임 ${records.length}건</summary><ul>${records.map(row => `
-                    <li>${scheduleTargetLink(row.host, row.service)}
-                    <span class="text-sub">${formatUnixTime(row.start)} ~ ${formatUnixTime(row.end)}</span>
-                    ${row.comment ? `<span class="text-sub">${escapeHtml(row.comment)}</span>` : ''}</li>
-                `).join('')}</ul></details>` : '<p class="text-muted text-xs">이 날짜에 등록된 다운타임이 없습니다.</p>'}
                 ${renderPeriods()}`;
         }
 
@@ -313,8 +301,7 @@ async function loadNotificationSchedule(panel) {
             const link = event.target.closest('[data-schedule-target]');
             if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault();
-                history.pushState({fromSchedule: true}, '', link.hash);
-                showLinkedScheduleTarget(getLinkedScheduleTarget());
+                navigateView(link.hash);
                 return;
             }
             const button = event.target.closest('button');

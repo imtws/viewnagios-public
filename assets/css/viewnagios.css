@@ -2552,3 +2552,44 @@ body {
     gap: 8px 20px;
 }
 .delivery-status-grid > div { line-height: 1.65; }
+
+.alarm-range, .alarm-range label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.alarm-range input, #view-alarms .filter-bar select { width: auto; }
+.alarm-metrics, .alarm-charts { display: grid; gap: 12px; margin: 12px 0; }
+.alarm-metrics { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); }
+.alarm-charts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+.alarm-chart { display: flex; height: 112px; overflow-x: auto; gap: 4px; }
+.alarm-chart > div { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; min-width: 22px; flex: 1; }
+.alarm-chart-bar { align-self: end; width: 65%; max-width: 18px; background: var(--toss-blue); border-radius: 3px 3px 0 0; }
+.alarm-chart small { font-size: 9px; white-space: nowrap; }
+#view-alarms [data-alarm-table] { overflow-x: auto; }
+
+#view-alarms .alarm-filters { justify-content: flex-start; align-items: center; gap: 8px 12px; }
+.alarm-filter-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.alarm-top { display: inline-flex; align-items: center; gap: 6px; }
+.alarm-metrics .stat-card { min-height: 0; justify-content: flex-start; align-items: flex-start; gap: 6px; text-align: left; }
+.alarm-metrics .stat-card > span { color: var(--toss-text-sub); font-weight: 600; }
+.alarm-metrics .stat-value { margin: 0; color: var(--toss-text-main); }
+#view-alarms .toss-table :is(th, td) { text-align: left; }
+#view-alarms .alarm-empty { padding: 16px 14px; }
+#view-alarms .toss-card-header { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+    .alarm-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    .alarm-metrics .stat-card { padding: 9px; gap: 4px; }
+    .alarm-metrics .stat-card > span { font-size: 11px; }
+    .alarm-metrics .stat-value { font-size: 18px; }
+}
+
+#view-alarms .alarm-filters { flex-wrap: wrap; }
+#view-alarms .alarm-filters .segmented-control { flex: 0 0 auto; max-width: 100%; }
+#view-alarms .alarm-top { white-space: nowrap; }
+.alarm-chart-hourly { gap: 1px; }
+.alarm-chart-hourly > div { min-width: 10px; }
+.alarm-chart-hourly > div:nth-child(even) small { visibility: hidden; }
+@media (max-width: 600px) {
+    #view-alarms .alarm-range { flex-basis: 100%; }
+    #view-alarms .alarm-filters .segment-btn { white-space: nowrap; padding-inline: 7px; }
+}
+
+#view-logs .event-log-range { justify-content: flex-start; flex-wrap: wrap; gap: 8px 12px; }
+#logsReadWarnings:not([hidden]) { padding: 8px 14px; }

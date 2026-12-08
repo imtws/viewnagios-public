@@ -62,21 +62,7 @@ class StatusController extends BaseController {
         foreach ($periods as &$period) $period['groups'] = array_keys($period['groups']);
         unset($period);
 
-        $downtimes = [];
-        foreach ($data['downtimes'] as $type => $records) {
-            foreach ($records as $record) {
-                $downtimes[] = [
-                    'type' => $type,
-                    'host' => $record['host_name'] ?? '',
-                    'service' => $record['service_description'] ?? '',
-                    'start' => (int)($record['start_time'] ?? 0),
-                    'end' => (int)($record['end_time'] ?? 0),
-                    'comment' => $record['comment'] ?? '',
-                ];
-            }
-        }
-        usort($downtimes, static fn($a, $b) => $a['start'] <=> $b['start']);
-        $this->json(['success' => true, 'downtimes' => $downtimes, 'periods' => $periods]);
+        $this->json(['success' => true, 'periods' => $periods]);
     }
 
     public function problems(): void {

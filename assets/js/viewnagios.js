@@ -28,7 +28,7 @@ const AppState = {
         hosts: { page: 1, limit: 50, state: 'ALL', search: '', hostgroup: '', host: '', ip: '', alarmFilter: '', showAdvanced: false },
         services: { page: 1, limit: 50, state: 'ALL', search: '', host: '', hostgroup: '', service: '', alarmFilter: '', showAdvanced: false },
         problems: { handled: 'unhandled', type: 'all', search: '', hostgroup: '', host: '', service: '', showAdvanced: false },
-        logs: { page: 1, limit: 100, type: 'all', search: '' },
+        logs: { page: 1, limit: 100, type: 'all', search: '', period: '24h', from: '', to: '' },
         commands: { page: 1, limit: 50, search: '' },
         downtimes: { viewMode: 'all', commentType: 'all', commentHostgroup: '', commentHost: '', commentSearch: '', commentPage: 1, commentLimit: 20 },
         availability: { type: 'host', target: '', range: '7d', start_date: '', end_date: '', host: '', service: '', hostgroup: '', state: 'all' }
@@ -48,86 +48,102 @@ window.AppState = AppState;
  * INITIALIZATION & TAB ROUTING
  * ========================================================================= */
 
-function getLinkedHostgroup() {
-    return new URLSearchParams(window.location.hash.slice(1)).get('hostgroup');
-}
+const viewTabs = ['tactical', 'hostgroups', 'hosts', 'services', 'problems', 'downtimes', 'logs', 'availability', 'alarms', 'config'];
+let appliedViewHash = null;
 
-function getLinkedScheduleTarget() {
-    const query = new URLSearchParams(window.location.hash.slice(1));
+function viewRoute(hash = location.hash) {
+    const key = hash.slice(1);
+    const query = new URLSearchParams(key);
+    const group = query.get('hostgroup');
+    if (group) return {tab: 'hostgroups', group};
     const host = query.get('scheduleHost');
-    return host ? {host, service: query.get('scheduleService') || ''} : null;
+    if (host) {
+        const service = query.get('scheduleService') || '';
+        return {tab: service ? 'services' : 'hosts', host, service};
+    }
+    return {tab: viewTabs.includes(key) ? key : 'tactical'};
 }
 
-function showLinkedScheduleTarget(target) {
-    const tab = target.service ? 'services' : 'hosts';
-    const filters = AppState.filters[tab];
-    Object.assign(filters, {
-        page: 1, state: 'ALL', search: '', hostgroup: '', alarmFilter: '',
-        host: target.host, showAdvanced: true, exactTarget: true
-    });
-    if (target.service) filters.service = target.service;
-    else filters.ip = '';
-    AppState.returningFromSchedule = Boolean(history.state?.fromSchedule);
-    document.getElementById(`view-${tab}`).replaceChildren();
-    switchTab(tab);
+function renderViewRoute(force = false) {
+    const hash = location.hash;
+    if (!force && hash === appliedViewHash) return;
+    const previous = appliedViewHash === null ? {} : viewRoute(appliedViewHash);
+    const route = viewRoute(hash);
+    appliedViewHash = hash;
+    AppState.preserveScheduleCalendar = route.tab === 'tactical' && Boolean(previous.host);
+    if (AppState.selectedHostgroup !== (route.group || null)) hostgroupDetailPage = 1;
+    AppState.selectedHostgroup = route.group || null;
+    const filters = AppState.filters[route.tab];
+    if (filters && history.state?.viewFilters) Object.assign(filters, history.state.viewFilters);
+    if (route.host) {
+        Object.assign(filters, {
+            page: 1, state: 'ALL', search: '', hostgroup: '', alarmFilter: '', host: route.host,
+            showAdvanced: true, exactTarget: true, ...(route.service ? {service: route.service} : {ip: ''})
+        });
+        document.getElementById('view-' + route.tab).replaceChildren();
+    } else if (filters?.exactTarget) {
+        Object.assign(filters, {page: 1, host: '', exactTarget: false});
+        if (route.tab === 'services') filters.service = '';
+    }
+
+    if (history.state?.configSection && route.tab === 'config') configTab = history.state.configSection;
+    showViewTab(route.tab);
+}
+
+function navigateView(hash, options = {}) {
+    if (hash === location.hash) {
+        if (options.viewFilters || options.configSection) {
+            history.replaceState({...history.state, ...options}, '', hash);
+            renderViewRoute(true);
+        }
+        return;
+    }
+    const current = viewRoute();
+    const filters = AppState.filters[current.tab];
+    history.replaceState({...history.state, viewFilters: filters ? {...filters} : null,
+        configSection: current.tab === 'config' ? configTab : null}, '', location.href);
+    history.pushState(options, '', hash);
+    renderViewRoute();
 }
 
 function clearScheduleTargetLink() {
-    if (getLinkedScheduleTarget()) {
-        history.replaceState(history.state, '', window.location.pathname + window.location.search);
+    if (viewRoute().host) {
+        appliedViewHash = '#' + AppState.currentTab;
+        history.replaceState({}, '', appliedViewHash);
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     initTabs();
-    window.addEventListener('popstate', () => {
-        const target = getLinkedScheduleTarget();
-        if (target) {
-            showLinkedScheduleTarget(target);
-            return;
-        }
-        if (AppState.returningFromSchedule) {
-            AppState.returningFromSchedule = false;
-            AppState.preserveScheduleCalendar = true;
-            switchTab('tactical');
-            return;
-        }
-        const linkedGroup = getLinkedHostgroup();
-        if (linkedGroup) {
-            AppState.selectedHostgroup = linkedGroup;
-            switchTab('hostgroups');
-        } else if (AppState.currentTab === 'hostgroups' && AppState.selectedHostgroup) {
-            AppState.selectedHostgroup = null;
-            loadHostgroupsView();
-        }
-    });
+    window.addEventListener('popstate', () => renderViewRoute());
+    window.addEventListener('hashchange', () => renderViewRoute());
     initAutoRefresh();
     initModals();
     loadTacticalSummary();
     loadTemplatesAndHostsCache();
-    const savedTab = (() => { try { return sessionStorage.getItem('vn_active_tab'); } catch(e) { return null; } })();
-    const validTabs = ['tactical','hostgroups','hosts','services','downtimes','logs','availability','config'];
-    AppState.selectedHostgroup = getLinkedHostgroup();
-    const scheduleTarget = getLinkedScheduleTarget();
-    if (scheduleTarget) showLinkedScheduleTarget(scheduleTarget);
-    else switchTab(AppState.selectedHostgroup ? 'hostgroups' : (savedTab && validTabs.includes(savedTab)) ? savedTab : 'tactical');
+    if (!location.hash) {
+        let savedTab;
+        try { savedTab = sessionStorage.getItem('vn_active_tab'); } catch {}
+        const tab = viewTabs.includes(savedTab) ? savedTab : 'tactical';
+        history.replaceState(history.state, '', '#' + tab);
+    }
+    renderViewRoute();
 });
 
 function initTabs() {
     document.querySelectorAll('[data-tab]').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const tab = btn.getAttribute('data-tab');
-            if (tab !== AppState.currentTab) {
-                AppState.preserveScheduleCalendar = tab === 'tactical' && AppState.returningFromSchedule;
-                clearScheduleTargetLink();
-            }
-            switchTab(tab);
+        btn.addEventListener('click', event => {
+            event.preventDefault();
+            switchTab(btn.dataset.tab);
         });
     });
 }
 
-function switchTab(tab) {
+function switchTab(tab, options = {}) {
+    if (viewTabs.includes(tab)) navigateView('#' + tab, options);
+}
+
+function showViewTab(tab) {
     // Issue 4: Clear selected checkboxes on switching tabs
     clearAllSelections();
 
@@ -159,6 +175,7 @@ function switchTab(tab) {
         problems: '전체 이슈 현황',
         downtimes: '다운타임 & 메모 관리',
         logs: '이벤트 로그',
+        alarms: '알람 통계',
         availability: '가용성 보고서',
         config: '설정 관리'
     };
@@ -179,6 +196,7 @@ function loadCurrentTabData(silent = false) {
         case 'problems': loadProblemsView(silent); break;
         case 'downtimes': loadDowntimesView(silent); break;
         case 'logs': loadLogsView(silent); break;
+        case 'alarms': loadAlarmStatsView(silent); break;
         case 'availability': loadAvailabilityView(silent); break;
         case 'config': loadConfigView(); break;
     }
@@ -1375,7 +1393,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 2. 전체 호스트 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('hosts'); setHostsStateFilter('ALL');" title="호스트 목록 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('hosts', {viewFilters: {state: 'ALL', page: 1}});" title="호스트 목록 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>전체 호스트</span>
@@ -1391,7 +1409,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 3. 전체 서비스 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('services'); setServicesStateFilter('ALL');" title="전체 서비스 목록 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('services', {viewFilters: {state: 'ALL', page: 1}});" title="전체 서비스 목록 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>전체 서비스</span>
@@ -1407,7 +1425,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 4. 총 미처리 장애 (4번째 배치) -->
-                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('unhandled');" title="미처리 장애: 점검 중인 대상의 처리되지 않은 HARD 장애">
+                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems', {viewFilters: {handled: 'unhandled'}});" title="미처리 장애: 점검 중인 대상의 처리되지 않은 HARD 장애">
                     <div>
                         <div class="stat-header">
                             <span>총 미처리 장애</span>
@@ -1421,7 +1439,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 5. 전체 이슈 현황 (5번째 배치) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('all');" title="전체 이슈 현황 바로가기 (경고, 장애, 알람 제외 포함)">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('problems', {viewFilters: {handled: 'all'}});" title="전체 이슈 현황 바로가기 (경고, 장애, 알람 제외 포함)">
                     <div>
                         <div class="stat-header">
                             <span>전체 이슈 현황</span>
@@ -1441,7 +1459,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 6. 데몬 시스템 현황 (세로 뱃지) -->
-                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('config'); switchConfigSubTab('global');" title="전역 프로세스 제어 설정 바로가기">
+                <div class="stat-card" style="cursor: pointer;" onclick="switchTab('config', {configSection: 'global'});" title="전역 프로세스 제어 설정 바로가기">
                     <div>
                         <div class="stat-header">
                             <span>데몬 시스템 현황</span>
@@ -1512,10 +1530,6 @@ async function loadNotificationSchedule(panel) {
         const dayCodes = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
         const dayMs = 86400000;
         const dayKey = offset => new Date(month.getTime() + offset * dayMs).toISOString().slice(0, 10);
-        const dayRecords = day => {
-            const start = Date.parse(day + 'T00:00:00+09:00') / 1000;
-            return data.downtimes.filter(row => row.start < start + dayMs / 1000 && row.end > start);
-        };
 
         panel.innerHTML = `
             <div class="notification-calendar">
@@ -1574,27 +1588,19 @@ async function loadNotificationSchedule(panel) {
                 + '<span aria-hidden="true"></span>'.repeat(first)
                 + Array.from({length: total}, (_, i) => {
                     const key = dayKey(i);
-                    const records = dayRecords(key);
                     const periods = periodByWeekday[(first + i) % 7];
                     const periodLabel = periods.length ? `<span class="notification-calendar-job notification-calendar-period"
                         title="${escapeHtml('Timeperiods 기본 규칙 · ' + periods.map(period => period.name).join(', '))}">
                         ${escapeHtml(periods[0].name)}${periods.length > 1 ? ` +${periods.length - 1}` : ''}
                     </span>` : '';
                     return `<button type="button" data-day="${key}" aria-pressed="${key === selected}"
-                        ${key === today ? 'aria-current="date"' : ''} aria-label="${key}, 다운타임 ${records.length}건${periods.length ? `, Timeperiods 기본 규칙 ${periods.length}개` : ''}">
+                        ${key === today ? 'aria-current="date"' : ''} aria-label="${key}${periods.length ? `, Timeperiods 기본 규칙 ${periods.length}개` : ''}">
                         <span class="notification-calendar-date">${i + 1}</span>
                         ${periodLabel}
-                        ${records.length ? `<span class="notification-calendar-job notification-calendar-downtime">다운타임 ${records.length}건</span>` : ''}
                     </button>`;
                 }).join('');
-            const records = dayRecords(selected);
             panel.querySelector('[data-agenda]').innerHTML = `
                 <strong>${selected}</strong>
-                ${records.length ? `<details class="notification-downtime-list"><summary>다운타임 ${records.length}건</summary><ul>${records.map(row => `
-                    <li>${scheduleTargetLink(row.host, row.service)}
-                    <span class="text-sub">${formatUnixTime(row.start)} ~ ${formatUnixTime(row.end)}</span>
-                    ${row.comment ? `<span class="text-sub">${escapeHtml(row.comment)}</span>` : ''}</li>
-                `).join('')}</ul></details>` : '<p class="text-muted text-xs">이 날짜에 등록된 다운타임이 없습니다.</p>'}
                 ${renderPeriods()}`;
         }
 
@@ -1602,8 +1608,7 @@ async function loadNotificationSchedule(panel) {
             const link = event.target.closest('[data-schedule-target]');
             if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
                 event.preventDefault();
-                history.pushState({fromSchedule: true}, '', link.hash);
-                showLinkedScheduleTarget(getLinkedScheduleTarget());
+                navigateView(link.hash);
                 return;
             }
             const button = event.target.closest('button');
@@ -1908,28 +1913,12 @@ function followHostgroupLink(event, link) {
 }
 
 function openHostgroupDetail(hgName) {
-    hostgroupDetailPage = 1;
-    AppState.selectedHostgroup = hgName;
-    try {
-        window.history.pushState({ view: 'hostgroups', hg: hgName }, '', '#hostgroup=' + encodeURIComponent(hgName));
-    } catch (e) {}
-    if (AppState.currentTab !== 'hostgroups') {
-        switchTab('hostgroups');
-    } else if (hostgroupsCache.some(group => group.hostgroup_name === hgName)) {
-        renderHostgroupsList(hostgroupsCache);
-    } else {
-        loadHostgroupsView();
-    }
+    navigateView('#hostgroup=' + encodeURIComponent(hgName));
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function closeHostgroupDetail() {
-    AppState.selectedHostgroup = null;
-    try {
-        window.history.pushState({ view: 'hostgroups' }, '', '#hostgroups');
-    } catch (e) {}
-    if (hostgroupsCacheIsDetail) loadHostgroupsView();
-    else renderHostgroupsList(hostgroupsCache);
+    navigateView('#hostgroups');
 }
 function renderHostgroupsList(groups) {
     const target = document.getElementById('hostgroupsContainer');
@@ -3842,10 +3831,22 @@ function openDowntimeRemoval(kind, rows) {
 
 async function loadLogsView(silent = false) {
     const container = document.getElementById('view-logs');
-    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.logs;
+    if (silent && f.period !== '24h') return;
+    const mayRender = beginViewRefresh(container, silent);
 
     if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
+        <div class="filter-bar event-log-range">
+            <div class="segmented-control" role="group" aria-label="로그 조회 기간">
+                ${[['24h', '최근 24시간'], ['7d', '최근 7일'], ['custom', '기간 지정']].map(([value, label]) =>
+                    `<button type="button" class="segment-btn ${f.period === value ? 'active' : ''}" aria-pressed="${f.period === value}" onclick="setLogsPeriod('${value}')">${label}</button>`).join('')}
+            </div>
+            ${f.period === 'custom' ? `<form class="alarm-range" onsubmit="event.preventDefault(); applyLogsRange(this)">
+                <label>시작일 <input type="date" name="from" class="modal-input" required value="${escapeHtml(f.from)}" min="${alarmDate(90)}" max="${alarmDate()}"></label>
+                <label>종료일 <input type="date" name="to" class="modal-input" required value="${escapeHtml(f.to)}" min="${alarmDate(90)}" max="${alarmDate()}"></label>
+                <button class="btn btn-primary btn-sm">조회</button>
+            </form>` : ''}
+        </div>
         <div class="filter-bar">
             <div class="segmented-control">
                 <button class="segment-btn ${f.type === 'all' ? 'active' : ''}" onclick="setLogsTypeFilter('all')">전체 로그</button>
@@ -3876,11 +3877,12 @@ async function loadLogsView(silent = false) {
                 </div>
                 <button class="btn btn-secondary btn-sm" onclick="loadLogsView()">새로고침</button>
             </div>
+            <div id="logsReadWarnings" class="text-sub text-xs" role="status" hidden></div>
             <div class="toss-table-wrap">
                 <table class="toss-table">
                     <thead>
                         <tr>
-                            <th style="width: 170px;">일시</th>
+                            <th style="width: 170px;">일시 (KST)</th>
                             <th style="width: 110px;">구분</th>
                             <th>호스트</th>
                             <th>서비스</th>
@@ -3900,6 +3902,9 @@ async function loadLogsView(silent = false) {
     try {
         const query = new URLSearchParams({
             action: 'logs',
+            period: f.period,
+            from: f.from,
+            to: f.to,
             page: f.page,
             limit: f.limit,
             type: f.type,
@@ -3908,13 +3913,31 @@ async function loadLogsView(silent = false) {
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
         if (!mayRender()) return;
-        if (!json.success) return;
+        if (!json.success) throw new Error(json.message || '로그 조회에 실패했습니다.');
 
         renderLogsTable(json);
     } catch (e) {
         if (!mayRender() || silent) return;
-        document.getElementById('logsTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">로그 조회 오류: ${e.message}</td></tr>`;
+        document.getElementById('logsTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">로그 조회 오류: ${escapeHtml(e.message)}</td></tr>`;
     }
+}
+
+function setLogsPeriod(period) {
+    const f = AppState.filters.logs;
+    f.period = period;
+    f.page = 1;
+    if (period === 'custom') {
+        f.from ||= alarmDate(6);
+        f.to ||= alarmDate();
+    }
+    loadLogsView();
+}
+
+function applyLogsRange(form) {
+    Object.assign(AppState.filters.logs, {
+        from: form.elements.from.value, to: form.elements.to.value, page: 1
+    });
+    loadLogsView();
 }
 
 function setLogsTypeFilter(t) {
@@ -3937,8 +3960,12 @@ function applyLogsSearch() {
 
 function renderLogsTable(json) {
     const tbody = document.getElementById('logsTableBody');
+    const warnings = document.getElementById('logsReadWarnings');
+    warnings.textContent = (json.warnings || []).join(' ');
+    warnings.hidden = !warnings.textContent;
     if (!json.items || json.items.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="text-center p-8 text-muted">일치하는 로그가 없습니다.</td></tr>`;
+        document.getElementById("logsPagination").replaceChildren();
         return;
     }
 
@@ -3957,11 +3984,11 @@ function renderLogsTable(json) {
 
         return `
             <tr data-status-accent="${statusAccent(l.state) || (isFlapping ? 'warning' : '')}">
-                <td class="font-mono text-xs text-sub">${l.datetime}</td>
+                <td class="font-mono text-xs text-sub">${formatUnixTime(l.timestamp)}</td>
                 <td>${typeHtml}</td>
                 <td class="font-bold">${escapeHtml(l.host || '-')}</td>
                 <td class="text-blue-600">${escapeHtml(l.service || '-')}</td>
-                <td>${l.state ? `<span class="pill ${pill}">${l.state}</span>` : '-'}</td>
+                <td>${l.state ? `<span class="pill ${pill}">${escapeHtml(l.state)}</span>` : '-'}</td>
                 <td class="text-xs font-mono" style="word-break: break-all; max-width: 520px; line-height: 1.5;" title="${escapeHtml(l.message)}">
                     ${escapeHtml(l.message)}
                 </td>
@@ -7108,4 +7135,128 @@ async function submitDrawerSaveService(hostName, isEdit = false) {
     } catch (e) {
         showToast("네트워크 오류: " + e.message, "error");
     }
+}
+
+const alarmPeriods = {today: '오늘', '7d': '최근 7일', '30d': '최근 30일', custom: '기간 지정'};
+AppState.filters.alarms = {period: '7d', top: 20, from: '', to: '', ranking: 'services'};
+let alarmStatsRequest;
+
+function alarmDate(days = 0) {
+    return new Date(Date.now() - days * 86400000 + 9 * 3600000).toISOString().slice(0, 10);
+}
+
+function setAlarmPeriod(period) {
+    const filters = AppState.filters.alarms;
+    filters.period = period;
+    if (period === 'custom') {
+        filters.from ||= alarmDate(6);
+        filters.to ||= alarmDate();
+    }
+    loadAlarmStatsView();
+}
+
+function submitAlarmRange(form) {
+    const {from, to} = form.elements;
+    Object.assign(AppState.filters.alarms, {from: from.value, to: to.value});
+    loadAlarmStatsView();
+}
+
+async function loadAlarmStatsView(silent = false) {
+    if (silent) return;
+    const panel = document.getElementById('view-alarms');
+    const {period, top, from, to, ranking} = AppState.filters.alarms;
+    alarmStatsRequest?.abort();
+    const request = new AbortController();
+    alarmStatsRequest = request;
+    panel.innerHTML = `
+        <div class="filter-bar alarm-filters">
+            <div class="segmented-control" role="group" aria-label="조회 기간">
+                ${Object.entries(alarmPeriods).map(([key, label]) =>
+                    `<button type="button" class="segment-btn ${period === key ? 'active' : ''}" aria-pressed="${period === key}" onclick="setAlarmPeriod('${key}')">${label}</button>`).join('')}
+            </div>
+            ${period === 'custom' ? `<form class="alarm-range" onsubmit="event.preventDefault(); submitAlarmRange(this)">
+                <label>시작일 <input type="date" name="from" class="modal-input" required value="${escapeHtml(from)}" min="${alarmDate(90)}" max="${alarmDate()}"></label>
+                <label>종료일 <input type="date" name="to" class="modal-input" required value="${escapeHtml(to)}" min="${alarmDate(90)}" max="${alarmDate()}"></label>
+                <button class="btn btn-primary btn-sm">조회</button></form>` : ''}
+            <div class="alarm-filter-actions">
+                <label class="alarm-top">순위 <select class="modal-input" onchange="AppState.filters.alarms.top = Number(this.value); loadAlarmStatsView();">
+                    ${[10, 20, 50, 100].map(n => `<option value="${n}" ${top === n ? 'selected' : ''}>Top ${n}</option>`).join('')}
+                </select></label>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadAlarmStatsView()">다시 조회</button>
+            </div>
+        </div>
+        <div class="text-sub" id="alarmStatsBody" aria-live="polite">알림 기록을 읽는 중…</div>`;
+    const body = panel.querySelector('#alarmStatsBody');
+    const query = new URLSearchParams({action: 'alarm_stats', period, top});
+    if (period === 'custom') {
+        query.set('from', from);
+        query.set('to', to);
+    }
+    try {
+        const response = await fetch('api.php?' + query, {signal: request.signal});
+        const report = await response.json();
+        if (!body.isConnected || AppState.currentTab !== 'alarms') return;
+        if (!response.ok || !report.success) throw new Error(report.message || '조회 실패');
+        renderAlarmStats(body, report, ranking);
+    } catch (error) {
+        if (error.name !== 'AbortError' && body.isConnected) body.textContent = '알람 통계 조회 실패 · ' + error.message;
+    }
+}
+
+function renderAlarmChart(title, entries, hourly = false) {
+    const max = Math.max(1, ...entries.map(([, count]) => count));
+    return `<section class="toss-card">
+        <div class="toss-card-header"><h3 class="toss-card-title">${title}</h3></div>
+        <div class="toss-card-body"><div class="alarm-chart${hourly ? ' alarm-chart-hourly' : ''}" aria-label="${title}" role="list">
+            ${entries.map(([label, count]) => `<div role="listitem" aria-label="${escapeHtml(label)} ${count}건" title="${escapeHtml(label)} · ${count}건">
+                <span class="alarm-chart-bar" style="height:${count / max * 100}%" aria-hidden="true"></span><small aria-hidden="true">${escapeHtml(label)}</small>
+            </div>`).join('')}
+        </div></div></section>`;
+}
+
+function renderAlarmStats(body, report, ranking) {
+    const counts = [['장애 알림', report.alarms], ['알림 기준 장애', report.incidents], ['복구 알림', report.recoveries]];
+    body.innerHTML = `${report.warnings.map(warning => `<p class="pill pill-warn">${escapeHtml(warning)}</p>`).join('')}
+        ${report.available ? `
+        <div class="alarm-metrics">${counts.map(([label, n]) => `<div class="stat-card"><span>${label}</span><strong class="stat-value">${n.toLocaleString()}건</strong></div>`).join('')}</div>
+        <p class="text-sub text-xs">Nagios 알림 로그 기준 · 같은 대상과 상태의 5초 이내 기록은 1건으로 집계합니다. 장애 지속 시간은 첫 장애 알림부터 복구 알림 또는 조회 종료까지의 추정치입니다.</p>
+        ${report.alarms > 0 ? `<div class="alarm-charts">
+            ${renderAlarmChart('일별 장애 알림', Object.entries(report.daily).map(([date, count]) => [date.slice(5), count]))}
+            ${renderAlarmChart('시간대별 장애 알림 (KST)', report.hourly.map((count, hour) => [String(hour).padStart(2, '0'), count]), true)}
+        </div>` : ''}
+        <section class="toss-card">
+            <div class="toss-card-header"><h3 class="toss-card-title">장애 알림 순위</h3>
+                <div class="segmented-control" role="group" aria-label="순위 대상">
+                    <button type="button" class="segment-btn" data-alarm-rank="services">서비스</button>
+                    <button type="button" class="segment-btn" data-alarm-rank="hosts">호스트</button>
+                </div>
+            </div>
+            <div class="table-responsive" data-alarm-table></div>
+        </section>` : ''}`;
+    if (!report.available) return;
+    const display = mode => {
+        AppState.filters.alarms.ranking = mode;
+        body.querySelectorAll('[data-alarm-rank]').forEach(button => {
+            const current = button.dataset.alarmRank === mode;
+            button.classList.toggle('active', current);
+            button.setAttribute('aria-pressed', String(current));
+        });
+        const service = mode === 'services';
+        const rows = service ? report.top_services : report.top_hosts;
+        const table = body.querySelector('[data-alarm-table]');
+        if (!rows.length) {
+            table.innerHTML = '<p class="text-sub alarm-empty">선택한 기간의 장애 알림 기록이 없습니다.</p>';
+            return;
+        }
+        table.innerHTML = `<table class="toss-table">
+            <thead><tr><th>순위</th><th>호스트</th><th>${service ? '서비스' : '알림 구성'}</th><th>장애 알림</th><th>알림 기준 장애</th><th>추정 지속 시간</th><th>마지막 알림 (KST)</th></tr></thead>
+            <tbody>${rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.host)}</td>
+                <td>${service ? escapeHtml(row.service) + ' ' + Object.entries(row.kinds).map(([kind, count]) =>
+                    `<span class="pill pill-${({CRITICAL:'crit', WARNING:'warn', UNKNOWN:'unknown'})[kind] || 'pending'}">${escapeHtml(kind)} ${count}</span>`).join(' ')
+                    : `호스트 ${row.host_alarms} · 서비스 ${row.service_alarms}`}</td>
+                <td><strong>${row.total.toLocaleString()}</strong></td><td>${row.incidents.toLocaleString()}</td>
+                <td>${formatDuration(row.duration)}${row.ongoing ? ' · 복구 기록 없음' : ''}</td><td>${formatUnixTime(row.last_ts)}</td></tr>`).join('')}</tbody></table>`;
+    };
+    body.querySelectorAll('[data-alarm-rank]').forEach(button => button.addEventListener('click', () => display(button.dataset.alarmRank)));
+    display(ranking);
 }

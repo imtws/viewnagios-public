@@ -7,6 +7,7 @@ Nagios Core의 호스트와 서비스 상태를 조회하고 설정을 관리하
 ### 1. 대시보드
 - 상단 달 아이콘으로 다크 모드를 전환할 수 있습니다. 테마 선택은 브라우저에 저장됩니다.
 - 호스트그룹, 호스트, 서비스 상태와 Nagios 데몬의 가동 시간을 표시합니다.
+- 알림 일정 달력에는 Timeperiods를 표시합니다. 다운타임 예약은 다운타임 & 메모 관리에서, 이력은 이벤트 로그에서 확인할 수 있습니다.
 - **알림 일정** 달력은 날짜별 Timeperiods와 다운타임 건수를 구분해 표시합니다. 날짜를 선택하고 다운타임 목록을 펼치면 대상과 시간을 확인할 수 있습니다. 대상 링크를 누르면 해당 호스트나 서비스로 필터링된 목록이 열립니다.
 - 미처리 장애 건수에는 HARD 장애만 포함합니다. 알림 또는 대상 자체의 능동 점검이 꺼졌거나, 다운타임·ACK·플래핑으로 처리된 항목은 제외합니다. 상위 호스트 장애로 알림이 억제된 서비스도 제외합니다.
 
@@ -35,6 +36,8 @@ Nagios Core의 호스트와 서비스 상태를 조회하고 설정을 관리하
 - **감사 로그**는 지원되는 설정 변경과 Nagios 명령 실행 이력을 기록합니다. 편집 패널이나 확인창을 열었거나 대상이 선택된 동안, 또는 설정 관리 탭을 보고 있는 동안에는 자동 갱신으로 본문이 다시 그려지지 않습니다.
 
 ### 6. 가용성 보고서 및 이벤트 로그
+- 알람 통계는 Nagios 현재·보관 로그에서 호스트와 서비스의 장애 알림 순위, 일별·시간대별 추이를 집계합니다.
+- 이벤트 로그는 최근 24시간, 최근 7일, 기간 지정으로 조회할 수 있습니다. 이전 이벤트를 보려면 웹 실행 계정에 보관 로그 읽기 권한이 필요합니다.
 - 기간별(오늘, 어제, 최근 7일, 이번 달 등) 가용성(SLA %) 집계 리포트.
 - Nagios 코어 실시간 이벤트 로그 조회 및 타입별(알림, 장애, Flapping 등) 필터링.
 
@@ -188,6 +191,7 @@ cat /usr/share/nagios/html/viewnagios/assets/js/modules/core.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/issues.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/downtimes.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/logs.js \
+    assets/js/modules/alarmstats.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/availability.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/config.js \
     /usr/share/nagios/html/viewnagios/assets/js/modules/drawer.js \

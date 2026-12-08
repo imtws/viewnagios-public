@@ -41,7 +41,7 @@ foreach ($cssModules as $cMod): ?>
     <link rel="stylesheet" href="assets/css/modules/<?php echo $cMod; ?>?v=<?php echo $cssVer; ?>">
 <?php endforeach; ?>
     <link rel="stylesheet" href="assets/css/viewnagios.css?v=<?php echo time(); ?>">
-    <link rel="shortcut icon" href="../images/favicon.ico" type="image/ico">
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 </head>
 <body>
 
@@ -61,6 +61,7 @@ foreach ($cssModules as $cMod): ?>
             <div id="view-problems" class="tab-view" style="display: none;"></div>
             <div id="view-downtimes" class="tab-view" style="display: none;"></div>
             <div id="view-availability" class="tab-view" style="display: none;"></div>
+            <div id="view-alarms" class="tab-view" style="display: none;"></div>
             <div id="view-logs" class="tab-view" style="display: none;"></div>
             <div id="view-config" class="tab-view" style="display: none;"></div>
         </div>
@@ -80,6 +81,7 @@ $jsModules = [
     'issues.js',
     'downtimes.js',
     'logs.js',
+    'alarmstats.js',
     'availability.js',
     'config.js',
     'drawer.js'

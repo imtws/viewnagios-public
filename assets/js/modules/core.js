@@ -28,7 +28,7 @@ const AppState = {
         hosts: { page: 1, limit: 50, state: 'ALL', search: '', hostgroup: '', host: '', ip: '', alarmFilter: '', showAdvanced: false },
         services: { page: 1, limit: 50, state: 'ALL', search: '', host: '', hostgroup: '', service: '', alarmFilter: '', showAdvanced: false },
         problems: { handled: 'unhandled', type: 'all', search: '', hostgroup: '', host: '', service: '', showAdvanced: false },
-        logs: { page: 1, limit: 100, type: 'all', search: '' },
+        logs: { page: 1, limit: 100, type: 'all', search: '', period: '24h', from: '', to: '' },
         commands: { page: 1, limit: 50, search: '' },
         downtimes: { viewMode: 'all', commentType: 'all', commentHostgroup: '', commentHost: '', commentSearch: '', commentPage: 1, commentLimit: 20 },
         availability: { type: 'host', target: '', range: '7d', start_date: '', end_date: '', host: '', service: '', hostgroup: '', state: 'all' }
@@ -48,86 +48,102 @@ window.AppState = AppState;
  * INITIALIZATION & TAB ROUTING
  * ========================================================================= */
 
-function getLinkedHostgroup() {
-    return new URLSearchParams(window.location.hash.slice(1)).get('hostgroup');
-}
+const viewTabs = ['tactical', 'hostgroups', 'hosts', 'services', 'problems', 'downtimes', 'logs', 'availability', 'alarms', 'config'];
+let appliedViewHash = null;
 
-function getLinkedScheduleTarget() {
-    const query = new URLSearchParams(window.location.hash.slice(1));
+function viewRoute(hash = location.hash) {
+    const key = hash.slice(1);
+    const query = new URLSearchParams(key);
+    const group = query.get('hostgroup');
+    if (group) return {tab: 'hostgroups', group};
     const host = query.get('scheduleHost');
-    return host ? {host, service: query.get('scheduleService') || ''} : null;
+    if (host) {
+        const service = query.get('scheduleService') || '';
+        return {tab: service ? 'services' : 'hosts', host, service};
+    }
+    return {tab: viewTabs.includes(key) ? key : 'tactical'};
 }
 
-function showLinkedScheduleTarget(target) {
-    const tab = target.service ? 'services' : 'hosts';
-    const filters = AppState.filters[tab];
-    Object.assign(filters, {
-        page: 1, state: 'ALL', search: '', hostgroup: '', alarmFilter: '',
-        host: target.host, showAdvanced: true, exactTarget: true
-    });
-    if (target.service) filters.service = target.service;
-    else filters.ip = '';
-    AppState.returningFromSchedule = Boolean(history.state?.fromSchedule);
-    document.getElementById(`view-${tab}`).replaceChildren();
-    switchTab(tab);
+function renderViewRoute(force = false) {
+    const hash = location.hash;
+    if (!force && hash === appliedViewHash) return;
+    const previous = appliedViewHash === null ? {} : viewRoute(appliedViewHash);
+    const route = viewRoute(hash);
+    appliedViewHash = hash;
+    AppState.preserveScheduleCalendar = route.tab === 'tactical' && Boolean(previous.host);
+    if (AppState.selectedHostgroup !== (route.group || null)) hostgroupDetailPage = 1;
+    AppState.selectedHostgroup = route.group || null;
+    const filters = AppState.filters[route.tab];
+    if (filters && history.state?.viewFilters) Object.assign(filters, history.state.viewFilters);
+    if (route.host) {
+        Object.assign(filters, {
+            page: 1, state: 'ALL', search: '', hostgroup: '', alarmFilter: '', host: route.host,
+            showAdvanced: true, exactTarget: true, ...(route.service ? {service: route.service} : {ip: ''})
+        });
+        document.getElementById('view-' + route.tab).replaceChildren();
+    } else if (filters?.exactTarget) {
+        Object.assign(filters, {page: 1, host: '', exactTarget: false});
+        if (route.tab === 'services') filters.service = '';
+    }
+
+    if (history.state?.configSection && route.tab === 'config') configTab = history.state.configSection;
+    showViewTab(route.tab);
+}
+
+function navigateView(hash, options = {}) {
+    if (hash === location.hash) {
+        if (options.viewFilters || options.configSection) {
+            history.replaceState({...history.state, ...options}, '', hash);
+            renderViewRoute(true);
+        }
+        return;
+    }
+    const current = viewRoute();
+    const filters = AppState.filters[current.tab];
+    history.replaceState({...history.state, viewFilters: filters ? {...filters} : null,
+        configSection: current.tab === 'config' ? configTab : null}, '', location.href);
+    history.pushState(options, '', hash);
+    renderViewRoute();
 }
 
 function clearScheduleTargetLink() {
-    if (getLinkedScheduleTarget()) {
-        history.replaceState(history.state, '', window.location.pathname + window.location.search);
+    if (viewRoute().host) {
+        appliedViewHash = '#' + AppState.currentTab;
+        history.replaceState({}, '', appliedViewHash);
     }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     initTabs();
-    window.addEventListener('popstate', () => {
-        const target = getLinkedScheduleTarget();
-        if (target) {
-            showLinkedScheduleTarget(target);
-            return;
-        }
-        if (AppState.returningFromSchedule) {
-            AppState.returningFromSchedule = false;
-            AppState.preserveScheduleCalendar = true;
-            switchTab('tactical');
-            return;
-        }
-        const linkedGroup = getLinkedHostgroup();
-        if (linkedGroup) {
-            AppState.selectedHostgroup = linkedGroup;
-            switchTab('hostgroups');
-        } else if (AppState.currentTab === 'hostgroups' && AppState.selectedHostgroup) {
-            AppState.selectedHostgroup = null;
-            loadHostgroupsView();
-        }
-    });
+    window.addEventListener('popstate', () => renderViewRoute());
+    window.addEventListener('hashchange', () => renderViewRoute());
     initAutoRefresh();
     initModals();
     loadTacticalSummary();
     loadTemplatesAndHostsCache();
-    const savedTab = (() => { try { return sessionStorage.getItem('vn_active_tab'); } catch(e) { return null; } })();
-    const validTabs = ['tactical','hostgroups','hosts','services','downtimes','logs','availability','config'];
-    AppState.selectedHostgroup = getLinkedHostgroup();
-    const scheduleTarget = getLinkedScheduleTarget();
-    if (scheduleTarget) showLinkedScheduleTarget(scheduleTarget);
-    else switchTab(AppState.selectedHostgroup ? 'hostgroups' : (savedTab && validTabs.includes(savedTab)) ? savedTab : 'tactical');
+    if (!location.hash) {
+        let savedTab;
+        try { savedTab = sessionStorage.getItem('vn_active_tab'); } catch {}
+        const tab = viewTabs.includes(savedTab) ? savedTab : 'tactical';
+        history.replaceState(history.state, '', '#' + tab);
+    }
+    renderViewRoute();
 });
 
 function initTabs() {
     document.querySelectorAll('[data-tab]').forEach(btn => {
-        btn.addEventListener('click', (e) => {
-            e.preventDefault();
-            const tab = btn.getAttribute('data-tab');
-            if (tab !== AppState.currentTab) {
-                AppState.preserveScheduleCalendar = tab === 'tactical' && AppState.returningFromSchedule;
-                clearScheduleTargetLink();
-            }
-            switchTab(tab);
+        btn.addEventListener('click', event => {
+            event.preventDefault();
+            switchTab(btn.dataset.tab);
         });
     });
 }
 
-function switchTab(tab) {
+function switchTab(tab, options = {}) {
+    if (viewTabs.includes(tab)) navigateView('#' + tab, options);
+}
+
+function showViewTab(tab) {
     // Issue 4: Clear selected checkboxes on switching tabs
     clearAllSelections();
 
@@ -159,6 +175,7 @@ function switchTab(tab) {
         problems: '전체 이슈 현황',
         downtimes: '다운타임 & 메모 관리',
         logs: '이벤트 로그',
+        alarms: '알람 통계',
         availability: '가용성 보고서',
         config: '설정 관리'
     };
@@ -179,6 +196,7 @@ function loadCurrentTabData(silent = false) {
         case 'problems': loadProblemsView(silent); break;
         case 'downtimes': loadDowntimesView(silent); break;
         case 'logs': loadLogsView(silent); break;
+        case 'alarms': loadAlarmStatsView(silent); break;
         case 'availability': loadAvailabilityView(silent); break;
         case 'config': loadConfigView(); break;
     }
