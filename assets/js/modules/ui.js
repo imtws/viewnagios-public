@@ -40,16 +40,29 @@ function updateRefreshBadge(text) {
     if (badge) badge.textContent = text;
 }
 
+const viewRefreshRequests = new WeakMap();
+
+function canRefreshView(view) {
+    const focused = document.activeElement;
+    return AppState.currentTab !== 'config'
+        && !AppState.selectedTargets.size
+        && !document.querySelector('.modal-overlay.show, .drawer-overlay.show, dialog[open]')
+        && !view?.querySelector('tbody input:checked, .target-memo-history[open]')
+        && !(view?.contains(focused) && focused.matches('input, select, textarea, [contenteditable="true"]'));
+}
+
+function beginViewRefresh(view, silent) {
+    const tab = AppState.currentTab;
+    const token = {};
+    viewRefreshRequests.set(view, token);
+    return () => viewRefreshRequests.get(view) === token
+        && tab === AppState.currentTab && (!silent || canRefreshView(view));
+}
+
 function refreshAllData(silent = false) {
     loadTacticalSummary();
-    if (silent && (
-        AppState.currentTab === 'config'
-        || AppState.selectedTargets.size > 0
-        || document.querySelector('.modal-overlay.show, .drawer-overlay.show, dialog[open]')
-        || (AppState.currentTab === 'downtimes' && document.querySelector('#view-downtimes tbody input:checked'))
-    )) {
-        return;
-    }
+    const view = document.getElementById('view-' + AppState.currentTab);
+    if (silent && !canRefreshView(view)) return;
     loadCurrentTabData(silent);
     if (!silent) {
         showToast('데이터 갱신 완료', '최신 모니터링 상태를 성공적으로 불러왔습니다.', 'success');

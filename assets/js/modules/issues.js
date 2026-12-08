@@ -4,6 +4,7 @@
 
 async function loadProblemsView(silent = false) {
     const container = document.getElementById('view-problems');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.problems;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.service);
 
@@ -16,7 +17,7 @@ async function loadProblemsView(silent = false) {
         check_off: '모니터링 능동 점검이 중지된 <strong>점검 비활성화(체크Off) 항목</strong>'
     };
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar" style="flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
             <div class="segmented-control" id="problemsHandledControl">
                 <button class="segment-btn ${f.handled === 'unhandled' ? 'active' : ''}" onclick="setProblemsHandledFilter('unhandled')" title="미처리 HARD 장애">
@@ -103,10 +104,12 @@ async function loadProblemsView(silent = false) {
 
         const res = await fetch(`api.php?${queryParams.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderProblemsContent(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('problemsContent').innerHTML = `<div class="toss-card p-6 text-center text-red-600">오류: ${e.message}</div>`;
     }
 }

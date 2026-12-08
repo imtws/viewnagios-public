@@ -34,6 +34,7 @@ async function loadTacticalSummary() {
 
 async function loadTacticalView(silent = false) {
     const container = document.getElementById('view-tactical');
+    const mayRender = beginViewRefresh(container, silent);
     if (!silent && !container.innerHTML.trim()) {
         container.innerHTML = '<div class="toss-card p-12 text-center text-muted">대시보드 데이터 로딩 중...</div>';
     }
@@ -41,6 +42,7 @@ async function loadTacticalView(silent = false) {
     try {
         const res = await fetch('api.php?action=tactical');
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) {
             if (!silent) {
                 container.innerHTML = '<div class="toss-card p-6 text-center text-red-600">대시보드 로딩 실패: ' + escapeHtml(json.message || "오류") + '</div>';
@@ -195,6 +197,7 @@ async function loadTacticalView(silent = false) {
         if (existingSchedule) schedule.replaceWith(existingSchedule);
         else loadNotificationSchedule(schedule);
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (!silent) {
             container.innerHTML = `<div class="toss-card p-6 text-center text-red-600">대시보드 로딩 실패: ${e.message}</div>`;
         }

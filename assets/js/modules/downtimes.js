@@ -27,6 +27,7 @@ function initDowntimesFilters() {
 async function loadDowntimesView(silent = false) {
     const container = document.getElementById('view-downtimes');
     if (!container || (silent && container.querySelector('tbody input:checked'))) return;
+    const mayRender = beginViewRefresh(container, silent);
     initDowntimesFilters();
     const f = AppState.filters.downtimes;
 
@@ -152,6 +153,7 @@ async function loadDowntimesView(silent = false) {
     try {
         const res = await fetch('api.php?action=downtimes');
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         dtDowntimesCache = json.downtimes || { host: [], service: [] };
@@ -162,6 +164,7 @@ async function loadDowntimesView(silent = false) {
         renderDowntimesTable();
         renderDowntimeCommentsTable();
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (!silent) {
             container.innerHTML = `<div class="toss-card p-6 text-center text-red-600">다운타임/메모 조회 오류: ${escapeHtml(e.message)}</div>`;
         }

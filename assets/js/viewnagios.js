@@ -436,16 +436,29 @@ function updateRefreshBadge(text) {
     if (badge) badge.textContent = text;
 }
 
+const viewRefreshRequests = new WeakMap();
+
+function canRefreshView(view) {
+    const focused = document.activeElement;
+    return AppState.currentTab !== 'config'
+        && !AppState.selectedTargets.size
+        && !document.querySelector('.modal-overlay.show, .drawer-overlay.show, dialog[open]')
+        && !view?.querySelector('tbody input:checked, .target-memo-history[open]')
+        && !(view?.contains(focused) && focused.matches('input, select, textarea, [contenteditable="true"]'));
+}
+
+function beginViewRefresh(view, silent) {
+    const tab = AppState.currentTab;
+    const token = {};
+    viewRefreshRequests.set(view, token);
+    return () => viewRefreshRequests.get(view) === token
+        && tab === AppState.currentTab && (!silent || canRefreshView(view));
+}
+
 function refreshAllData(silent = false) {
     loadTacticalSummary();
-    if (silent && (
-        AppState.currentTab === 'config'
-        || AppState.selectedTargets.size > 0
-        || document.querySelector('.modal-overlay.show, .drawer-overlay.show, dialog[open]')
-        || (AppState.currentTab === 'downtimes' && document.querySelector('#view-downtimes tbody input:checked'))
-    )) {
-        return;
-    }
+    const view = document.getElementById('view-' + AppState.currentTab);
+    if (silent && !canRefreshView(view)) return;
     loadCurrentTabData(silent);
     if (!silent) {
         showToast('데이터 갱신 완료', '최신 모니터링 상태를 성공적으로 불러왔습니다.', 'success');
@@ -1310,6 +1323,7 @@ async function loadTacticalSummary() {
 
 async function loadTacticalView(silent = false) {
     const container = document.getElementById('view-tactical');
+    const mayRender = beginViewRefresh(container, silent);
     if (!silent && !container.innerHTML.trim()) {
         container.innerHTML = '<div class="toss-card p-12 text-center text-muted">대시보드 데이터 로딩 중...</div>';
     }
@@ -1317,6 +1331,7 @@ async function loadTacticalView(silent = false) {
     try {
         const res = await fetch('api.php?action=tactical');
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) {
             if (!silent) {
                 container.innerHTML = '<div class="toss-card p-6 text-center text-red-600">대시보드 로딩 실패: ' + escapeHtml(json.message || "오류") + '</div>';
@@ -1471,6 +1486,7 @@ async function loadTacticalView(silent = false) {
         if (existingSchedule) schedule.replaceWith(existingSchedule);
         else loadNotificationSchedule(schedule);
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (!silent) {
             container.innerHTML = `<div class="toss-card p-6 text-center text-red-600">대시보드 로딩 실패: ${e.message}</div>`;
         }
@@ -1620,6 +1636,7 @@ let hostgroupsCacheIsDetail = false;
 
 async function loadHostgroupsView(silent = false) {
     const container = document.getElementById('view-hostgroups');
+    const mayRender = beginViewRefresh(container, silent);
     const hgf = AppState.filters.hostgroups;
     const search = hgf.search;
     const problemOnly = hgf.problem_only;
@@ -1755,15 +1772,34 @@ async function loadHostgroupsView(silent = false) {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (AppState.selectedHostgroup !== selectedGroup) return;
         dataContainer.style.opacity = '1';
         if (!json.success) return;
 
         hostgroupsCache = json.hostgroups;
         hostgroupsCacheIsDetail = Boolean(selectedGroup);
+        const expanded = silent ? [...dataContainer.querySelectorAll('.host-services-expand[id]')]
+            .map(panel => [panel.id, panel.style.display, panel.scrollTop]) : [];
+        const scrollAreas = silent ? [...dataContainer.querySelectorAll('.host-item-card')]
+            .filter(card => card.parentElement.scrollTop > 0)
+            .map(card => [card.querySelector('input[data-target-key]')?.dataset.targetKey, card.parentElement.scrollTop]) : [];
         renderHostgroupsList(json.hostgroups);
+        for (const [id, display, top] of expanded) {
+            const panel = document.getElementById(id);
+            if (panel) {
+                panel.style.setProperty('display', display, 'important');
+                panel.scrollTop = top;
+            }
+        }
+        for (const [key, top] of scrollAreas) {
+            if (!key) continue;
+            const card = dataContainer.querySelector('input[data-target-key="' + CSS.escape(key) + '"]')?.closest('.host-item-card');
+            if (card) card.parentElement.scrollTop = top;
+        }
         loadServiceDowntimes();
     } catch (e) {
+        if (!mayRender() || silent) return;
         dataContainer.style.opacity = '1';
         dataContainer.innerHTML = `<div class="toss-card p-6 text-center" style="color:var(--status-crit)">오버뷰 로딩 실패: ${e.message}</div>`;
     }
@@ -2334,8 +2370,9 @@ function renderHostsStateNotice(state) {
     return '';
 }
 
-async function loadHostsView() {
+async function loadHostsView(silent = false) {
     const container = document.getElementById('view-hosts');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.hosts;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.ip);
 
@@ -2453,7 +2490,7 @@ async function loadHostsView() {
             advBtn.className = `btn ${f.showAdvanced || hasAdvFilters ? 'btn-primary' : 'btn-secondary'} btn-sm`;
             advBtn.textContent = `상세 필터${hasAdvFilters ? ' (적용중)' : ''}`;
         }
-        document.getElementById('hostsTableBody').innerHTML =
+        if (!silent) document.getElementById('hostsTableBody').innerHTML =
             '<tr><td colspan="9" class="text-center p-6 text-muted">로딩 중...</td></tr>';
     }
 
@@ -2472,10 +2509,12 @@ async function loadHostsView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderHostsTable(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('hostsTableBody').innerHTML = `
             <tr><td colspan="9" class="text-center p-6 text-red-600">오류 발생: ${e.message}</td></tr>
         `;
@@ -2653,8 +2692,9 @@ function highlightRow(cb) {
  * SERVICES VIEW
  * ========================================================================= */
 
-async function loadServicesView() {
+async function loadServicesView(silent = false) {
     const container = document.getElementById('view-services');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.services;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.service);
 
@@ -2662,7 +2702,7 @@ async function loadServicesView() {
         `<option value="${escapeHtml(g.hostgroup_name)}" ${f.hostgroup === g.hostgroup_name ? 'selected' : ''}>${escapeHtml(g.hostgroup_name)} (${escapeHtml(g.alias || '')})</option>`
     ).join('');
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar">
             <div class="segmented-control">
                 <button class="segment-btn ${f.state === 'ALL' ? 'active' : ''}" onclick="setServicesStateFilter('ALL')">전체</button>
@@ -2772,11 +2812,13 @@ async function loadServicesView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderServicesTable(json);
         loadServiceDowntimes();
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('servicesTableBody').innerHTML = `
             <tr><td colspan="9" class="text-center p-6 text-red-600">오류 발생: ${e.message}</td></tr>
         `;
@@ -2950,6 +2992,7 @@ function selectServiceRow(input) {
 
 async function loadProblemsView(silent = false) {
     const container = document.getElementById('view-problems');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.problems;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.service);
 
@@ -2962,7 +3005,7 @@ async function loadProblemsView(silent = false) {
         check_off: '모니터링 능동 점검이 중지된 <strong>점검 비활성화(체크Off) 항목</strong>'
     };
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar" style="flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
             <div class="segmented-control" id="problemsHandledControl">
                 <button class="segment-btn ${f.handled === 'unhandled' ? 'active' : ''}" onclick="setProblemsHandledFilter('unhandled')" title="미처리 HARD 장애">
@@ -3049,10 +3092,12 @@ async function loadProblemsView(silent = false) {
 
         const res = await fetch(`api.php?${queryParams.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderProblemsContent(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('problemsContent').innerHTML = `<div class="toss-card p-6 text-center text-red-600">오류: ${e.message}</div>`;
     }
 }
@@ -3298,6 +3343,7 @@ function initDowntimesFilters() {
 async function loadDowntimesView(silent = false) {
     const container = document.getElementById('view-downtimes');
     if (!container || (silent && container.querySelector('tbody input:checked'))) return;
+    const mayRender = beginViewRefresh(container, silent);
     initDowntimesFilters();
     const f = AppState.filters.downtimes;
 
@@ -3423,6 +3469,7 @@ async function loadDowntimesView(silent = false) {
     try {
         const res = await fetch('api.php?action=downtimes');
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         dtDowntimesCache = json.downtimes || { host: [], service: [] };
@@ -3433,6 +3480,7 @@ async function loadDowntimesView(silent = false) {
         renderDowntimesTable();
         renderDowntimeCommentsTable();
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (!silent) {
             container.innerHTML = `<div class="toss-card p-6 text-center text-red-600">다운타임/메모 조회 오류: ${escapeHtml(e.message)}</div>`;
         }
@@ -3792,11 +3840,12 @@ function openDowntimeRemoval(kind, rows) {
  * LOGS VIEW (Issue 11: Clean Segmented Filter)
  * ========================================================================= */
 
-async function loadLogsView() {
+async function loadLogsView(silent = false) {
     const container = document.getElementById('view-logs');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.logs;
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar">
             <div class="segmented-control">
                 <button class="segment-btn ${f.type === 'all' ? 'active' : ''}" onclick="setLogsTypeFilter('all')">전체 로그</button>
@@ -3858,10 +3907,12 @@ async function loadLogsView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderLogsTable(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('logsTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">로그 조회 오류: ${e.message}</td></tr>`;
     }
 }
@@ -3935,6 +3986,7 @@ let availGroupHostRequestId = 0;
 
 async function loadAvailabilityView(silent = false) {
     const container = document.getElementById('view-availability');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.availability;
     ensureAvailHostList();
 
@@ -4072,10 +4124,12 @@ async function loadAvailabilityView(silent = false) {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (requestId !== availRequestId || !json.success) return;
 
         renderAvailabilityData(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (requestId !== availRequestId) return;
         document.getElementById('availTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">가용성 조회 오류: ${e.message}</td></tr>`;
     }

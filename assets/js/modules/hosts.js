@@ -15,8 +15,9 @@ function renderHostsStateNotice(state) {
     return '';
 }
 
-async function loadHostsView() {
+async function loadHostsView(silent = false) {
     const container = document.getElementById('view-hosts');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.hosts;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.ip);
 
@@ -134,7 +135,7 @@ async function loadHostsView() {
             advBtn.className = `btn ${f.showAdvanced || hasAdvFilters ? 'btn-primary' : 'btn-secondary'} btn-sm`;
             advBtn.textContent = `상세 필터${hasAdvFilters ? ' (적용중)' : ''}`;
         }
-        document.getElementById('hostsTableBody').innerHTML =
+        if (!silent) document.getElementById('hostsTableBody').innerHTML =
             '<tr><td colspan="9" class="text-center p-6 text-muted">로딩 중...</td></tr>';
     }
 
@@ -153,10 +154,12 @@ async function loadHostsView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderHostsTable(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('hostsTableBody').innerHTML = `
             <tr><td colspan="9" class="text-center p-6 text-red-600">오류 발생: ${e.message}</td></tr>
         `;

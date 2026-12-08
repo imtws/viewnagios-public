@@ -10,6 +10,7 @@ let availGroupHostRequestId = 0;
 
 async function loadAvailabilityView(silent = false) {
     const container = document.getElementById('view-availability');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.availability;
     ensureAvailHostList();
 
@@ -147,10 +148,12 @@ async function loadAvailabilityView(silent = false) {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (requestId !== availRequestId || !json.success) return;
 
         renderAvailabilityData(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         if (requestId !== availRequestId) return;
         document.getElementById('availTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">가용성 조회 오류: ${e.message}</td></tr>`;
     }

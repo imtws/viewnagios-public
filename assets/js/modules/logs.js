@@ -2,11 +2,12 @@
  * LOGS VIEW (Issue 11: Clean Segmented Filter)
  * ========================================================================= */
 
-async function loadLogsView() {
+async function loadLogsView(silent = false) {
     const container = document.getElementById('view-logs');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.logs;
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar">
             <div class="segmented-control">
                 <button class="segment-btn ${f.type === 'all' ? 'active' : ''}" onclick="setLogsTypeFilter('all')">전체 로그</button>
@@ -68,10 +69,12 @@ async function loadLogsView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderLogsTable(json);
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('logsTableBody').innerHTML = `<tr><td colspan="6" class="text-center p-6 text-red-600">로그 조회 오류: ${e.message}</td></tr>`;
     }
 }

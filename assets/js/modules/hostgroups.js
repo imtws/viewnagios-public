@@ -7,6 +7,7 @@ let hostgroupsCacheIsDetail = false;
 
 async function loadHostgroupsView(silent = false) {
     const container = document.getElementById('view-hostgroups');
+    const mayRender = beginViewRefresh(container, silent);
     const hgf = AppState.filters.hostgroups;
     const search = hgf.search;
     const problemOnly = hgf.problem_only;
@@ -142,15 +143,34 @@ async function loadHostgroupsView(silent = false) {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (AppState.selectedHostgroup !== selectedGroup) return;
         dataContainer.style.opacity = '1';
         if (!json.success) return;
 
         hostgroupsCache = json.hostgroups;
         hostgroupsCacheIsDetail = Boolean(selectedGroup);
+        const expanded = silent ? [...dataContainer.querySelectorAll('.host-services-expand[id]')]
+            .map(panel => [panel.id, panel.style.display, panel.scrollTop]) : [];
+        const scrollAreas = silent ? [...dataContainer.querySelectorAll('.host-item-card')]
+            .filter(card => card.parentElement.scrollTop > 0)
+            .map(card => [card.querySelector('input[data-target-key]')?.dataset.targetKey, card.parentElement.scrollTop]) : [];
         renderHostgroupsList(json.hostgroups);
+        for (const [id, display, top] of expanded) {
+            const panel = document.getElementById(id);
+            if (panel) {
+                panel.style.setProperty('display', display, 'important');
+                panel.scrollTop = top;
+            }
+        }
+        for (const [key, top] of scrollAreas) {
+            if (!key) continue;
+            const card = dataContainer.querySelector('input[data-target-key="' + CSS.escape(key) + '"]')?.closest('.host-item-card');
+            if (card) card.parentElement.scrollTop = top;
+        }
         loadServiceDowntimes();
     } catch (e) {
+        if (!mayRender() || silent) return;
         dataContainer.style.opacity = '1';
         dataContainer.innerHTML = `<div class="toss-card p-6 text-center" style="color:var(--status-crit)">오버뷰 로딩 실패: ${e.message}</div>`;
     }

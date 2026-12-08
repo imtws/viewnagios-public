@@ -2,8 +2,9 @@
  * SERVICES VIEW
  * ========================================================================= */
 
-async function loadServicesView() {
+async function loadServicesView(silent = false) {
     const container = document.getElementById('view-services');
+    const mayRender = beginViewRefresh(container, silent);
     const f = AppState.filters.services;
     const hasAdvFilters = !!(f.hostgroup || f.host || f.service);
 
@@ -11,7 +12,7 @@ async function loadServicesView() {
         `<option value="${escapeHtml(g.hostgroup_name)}" ${f.hostgroup === g.hostgroup_name ? 'selected' : ''}>${escapeHtml(g.hostgroup_name)} (${escapeHtml(g.alias || '')})</option>`
     ).join('');
 
-    container.innerHTML = `
+    if (!silent || !container.querySelector('.filter-bar')) container.innerHTML = `
         <div class="filter-bar">
             <div class="segmented-control">
                 <button class="segment-btn ${f.state === 'ALL' ? 'active' : ''}" onclick="setServicesStateFilter('ALL')">전체</button>
@@ -121,11 +122,13 @@ async function loadServicesView() {
         });
         const res = await fetch(`api.php?${query.toString()}`);
         const json = await res.json();
+        if (!mayRender()) return;
         if (!json.success) return;
 
         renderServicesTable(json);
         loadServiceDowntimes();
     } catch (e) {
+        if (!mayRender() || silent) return;
         document.getElementById('servicesTableBody').innerHTML = `
             <tr><td colspan="9" class="text-center p-6 text-red-600">오류 발생: ${e.message}</td></tr>
         `;
