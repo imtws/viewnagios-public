@@ -8,7 +8,7 @@ async function loadProblemsView(silent = false) {
     const hasAdvFilters = !!(f.hostgroup || f.host || f.service);
 
     const descriptions = {
-        unhandled: '알림 비활성화·다운타임·ACK 처리된 항목을 제외한 <strong>실제 알람 발송 장애</strong>',
+        unhandled: '재확인 중(SOFT), 알림·점검 비활성화, 다운타임, ACK, 플래핑을 제외한 <strong>미처리 HARD 장애</strong>',
         all: '정상(OK/PENDING)을 제외한 <strong>모든 호스트 및 서비스 장애 현황</strong>',
         notif_off: '알람이 비활성화(알람Off)되어 있어 담당자에게 통보되지 않는 <strong>알람 비활성화 장애</strong>',
         downtime: '다운타임 중이라 알림 발송이 일시 중단된 <strong>장애</strong>',
@@ -19,7 +19,7 @@ async function loadProblemsView(silent = false) {
     container.innerHTML = `
         <div class="filter-bar" style="flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;">
             <div class="segmented-control" id="problemsHandledControl">
-                <button class="segment-btn ${f.handled === 'unhandled' ? 'active' : ''}" onclick="setProblemsHandledFilter('unhandled')" title="실제 알람 발생 중인 미처리 장애">
+                <button class="segment-btn ${f.handled === 'unhandled' ? 'active' : ''}" onclick="setProblemsHandledFilter('unhandled')" title="미처리 HARD 장애">
                     미처리 장애
                 </button>
                 <button class="segment-btn ${f.handled === 'all' ? 'active' : ''}" onclick="setProblemsHandledFilter('all')" title="전체 장애 현황">
@@ -167,7 +167,7 @@ function renderProblemsContent(json) {
     const f = AppState.filters.problems;
 
     const emptyLabels = {
-        unhandled: '현재 실제 알람 발송 중인 미처리 장애가 없습니다.',
+        unhandled: '현재 미처리 HARD 장애가 없습니다.',
         all: '현재 등록된 장애 항목이 없습니다.',
         notif_off: '현재 알람 비활성화 상태인 장애 항목이 없습니다.',
         downtime: '현재 다운타임 중인 장애이 없습니다.',

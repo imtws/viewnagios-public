@@ -31,7 +31,7 @@ class NagiosParser {
                 $cached = @file_get_contents($this->cacheFile);
                 if ($cached !== false) {
                     $decoded = json_decode($cached, true);
-                    if (is_array($decoded)) {
+                    if (is_array($decoded) && isset($decoded['tactical']['problems']['check_off'])) {
                         return $decoded;
                     }
                 }
@@ -197,6 +197,7 @@ class NagiosParser {
                 'actionable_hosts' => 0,
                 'actionable_services' => 0,
                 'muted_notif' => 0,
+                'check_off' => 0,
                 'in_downtime' => 0,
                 'acknowledged' => 0
             ]
@@ -275,7 +276,11 @@ class NagiosParser {
             $hDowntime = (int)($hStatus['scheduled_downtime_depth'] ?? 0);
             $hAck = (int)($hStatus['problem_has_been_acknowledged'] ?? 0);
 
-            if ($stateNum === 1 || $stateNum === 2) {
+            $hCheckOff = (int)($hStatus['active_checks_enabled'] ?? 1) === 0;
+            $hHard = (int)($hStatus['state_type'] ?? 0) === 1;
+            $hActionable = false;
+            if ($stateText === 'DOWN' || $stateText === 'UNREACHABLE') {
+                if ($hCheckOff) $tactical['problems']['check_off']++;
                 $tactical['problems']['total']++;
                 $tactical['problems']['total_hosts']++;
                 if ($hNotifEnabled === 0) {
@@ -286,7 +291,8 @@ class NagiosParser {
                     $tactical['problems']['acknowledged']++;
                 } elseif ($hIsFlapping) {
                     $tactical['problems']['muted_notif']++;
-                } else {
+                } elseif (!$hCheckOff && $hHard) {
+                    $hActionable = true;
                     $tactical['problems']['actionable_total']++;
                     $tactical['problems']['actionable_hosts']++;
                 }
@@ -344,7 +350,11 @@ class NagiosParser {
                     $sKey = $hostName . '::' . $svcDesc;
                     $sIsFlapping = (!empty($sStatus['is_flapping']) && (int)$sStatus['is_flapping'] === 1) || isset($flappingSvcMap[$sKey]) || $hIsFlapping;
 
-                    if ($sStateNum === 1 || $sStateNum === 2 || $sStateNum === 3) {
+                    $sCheckOff = (int)($sStatus['active_checks_enabled'] ?? 1) === 0;
+                    $sHard = (int)($sStatus['state_type'] ?? 0) === 1;
+                    $sActionable = false;
+                    if ($sStateText !== 'OK' && $sStateText !== 'PENDING') {
+                        if ($sCheckOff) $tactical['problems']['check_off']++;
                         $tactical['problems']['total']++;
                         $tactical['problems']['total_services']++;
                         if ($sNotifEnabled === 0 || $hNotifEnabled === 0) {
@@ -356,11 +366,8 @@ class NagiosParser {
                         } elseif ($sIsFlapping) {
                             // Suppressed by Nagios flapping detection -> alarms do NOT sound
                             $tactical['problems']['muted_notif']++;
-                        } elseif ($stateNum !== 0) {
-                            // Host is not UP (DOWN/UNREACHABLE). In Nagios Core (tac.cgi),
-                            // service problems on non-UP hosts are suppressed by the host failure.
-                            // They are host problem collateral and not actionable unhandled service alerts.
-                        } else {
+                        } elseif ($stateText === 'UP' && !$sCheckOff && $sHard) {
+                            $sActionable = true;
                             $tactical['problems']['actionable_total']++;
                             $tactical['problems']['actionable_services']++;
                         }
@@ -376,6 +383,7 @@ class NagiosParser {
                         'memos' => $memos['service'][$hostName][$svcDesc] ?? [],
                         'notification_period' => $objects['services'][$hostName][$svcDesc] ?? '',
                         'state' => $sStateText,
+                        'is_unhandled_problem' => $sActionable,
                         'state_num' => $sStateNum,
                         'current_state' => $sStateNum,
                         'last_state_change' => $sLastStateChange,
@@ -404,6 +412,7 @@ class NagiosParser {
                 'notification_period' => $hostObj['notification_period'] ?? '',
                 'address' => $hostObj['address'] ?? '',
                 'state' => $stateText,
+                'is_unhandled_problem' => $hActionable,
                 'state_num' => $stateNum,
                 'current_state' => $stateNum,
                 'last_state_change' => $lastStateChange,

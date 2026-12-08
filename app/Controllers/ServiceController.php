@@ -58,9 +58,7 @@ class ServiceController extends BaseController {
                 if ($stateFilter === 'PROBLEMS') {
                     if ($s['state'] === 'OK') continue;
                 } elseif ($stateFilter === 'UNHANDLED') {
-                    if ($s['state'] === 'OK' || !empty($s['problem_has_been_acknowledged']) || !empty($s['scheduled_downtime_depth']) || !empty($s['is_flapping'])) {
-                        continue;
-                    }
+                    if (!$s['is_unhandled_problem']) continue;
                 } elseif ($stateFilter === 'CHECK_OFF') {
                     if (!isset($s['active_checks_enabled']) || (int)$s['active_checks_enabled'] !== 0) {
                         continue;

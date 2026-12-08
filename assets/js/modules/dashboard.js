@@ -116,7 +116,7 @@ async function loadTacticalView(silent = false) {
                 </div>
 
                 <!-- 4. 총 미처리 장애 (4번째 배치) -->
-                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('unhandled');" title="미처리 장애: 알림 비활성화·다운타임·ACK 제외 실제 알람 발송 장애">
+                <div class="stat-card status-card" data-status-accent="${actionableTotal > 0 ? 'critical' : ''}" style="cursor: pointer;" onclick="switchTab('problems'); setProblemsHandledFilter('unhandled');" title="미처리 장애: 점검 중인 대상의 처리되지 않은 HARD 장애">
                     <div>
                         <div class="stat-header">
                             <span>총 미처리 장애</span>
@@ -142,6 +142,7 @@ async function loadTacticalView(silent = false) {
                         <div class="stat-breakdown-row"><span class="pill-dot pill-crit" title="전체 장애 서비스"><span class="status-dot"></span>서비스 장애: ${pStats.total_services !== undefined ? pStats.total_services : tac.services.problems}건</span></div>
                         <div class="stat-breakdown-row" style="gap: 3px; margin-top: 3px;">
                             <span class="pill pill-crit" style="font-size: 9.5px; padding: 1px 4px; line-height: 1.2;" title="알람 비활성화 항목">알람Off ${pStats.muted_notif || 0}</span>
+                            <span class="pill pill-pending" style="font-size: 9.5px; padding: 1px 4px; line-height: 1.2;" title="능동 점검 비활성화 장애">점검Off ${pStats.check_off || 0}</span>
                             <span class="pill pill-pending" style="font-size: 9.5px; padding: 1px 4px; line-height: 1.2;" title="다운타임 적용 항목">다운타임 ${pStats.in_downtime || 0}</span>
                             <span class="pill" style="font-size: 9.5px; padding: 1px 4px; line-height: 1.2; background: var(--status-unknown-bg, #e0e7ff); color: var(--status-unknown, #4338ca); border: 1px solid #c7d2fe; font-weight: 600;" title="장애 확인(ACK) 처리된 항목">ACK ${pStats.acknowledged || 0}</span>
                         </div>

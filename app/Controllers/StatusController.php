@@ -110,7 +110,7 @@ class StatusController extends BaseController {
                 $isHandled = ($isHostMuted || $isHostDt || $isHostAck || $isHostFlapping);
                 $includeHost = true;
 
-                if ($handledFilter === 'unhandled' && $isHandled) $includeHost = false;
+                if ($handledFilter === 'unhandled' && !$h['is_unhandled_problem']) $includeHost = false;
                 if ($handledFilter === 'handled' && !$isHandled) $includeHost = false;
                 if ($handledFilter === 'notif_off' && !$isHostMuted && !$isHostFlapping) $includeHost = false;
                 if ($handledFilter === 'downtime' && !$isHostDt) $includeHost = false;
@@ -149,13 +149,8 @@ class StatusController extends BaseController {
                     $isDt = ($isSvcDt || $isHostDt);
                     $isAck = ($isSvcAck || $isHostAck);
                     $isHandled = ($isMuted || $isDt || $isAck);
-                    $isCheckOff = ($isSvcCheckOff || $isHostCheckOff);
-
-                    // In Nagios Core (tac.cgi), an unhandled service problem requires:
-                    // 1) Host must be UP (if host is down, alerts are suppressed by host down)
-                    // 2) Neither host nor service is muted, in downtime, acknowledged, or flapping
                     if ($handledFilter === 'unhandled') {
-                        if (!$isHostUp || $isHandled) continue;
+                        if (!$s['is_unhandled_problem']) continue;
                     } elseif ($handledFilter === 'handled') {
                         if (!$isHandled) continue;
                     } elseif ($handledFilter === 'notif_off') {
@@ -165,7 +160,7 @@ class StatusController extends BaseController {
                     } elseif ($handledFilter === 'ack') {
                         if (!$isAck) continue;
                     } elseif ($handledFilter === 'check_off') {
-                        if (!$isCheckOff) continue;
+                        if (!$isSvcCheckOff) continue;
                     }
 
                     $sDescLower = mb_strtolower($s['service_description'] ?? '');
